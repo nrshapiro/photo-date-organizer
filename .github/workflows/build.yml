@@ -1,0 +1,148 @@
+name: Build executables
+
+# Builds two standalone Windows artifacts, neither needing Python installed
+# on the machine that runs them:
+#   1. photo-date-organizer.exe      -- the command-line tool
+#   2. Photo-Date-Organizer-GUI.exe  -- the desktop app
+#
+# --collect-data reverse_geocoder bundles that package's ~2MB offline
+# city-lookup CSV into the exe directly (PyInstaller's default analysis
+# doesn't pick up non-Python data files on its own), so location-suffix
+# folder naming works with no internet connection on the machine running
+# the built exe either.
+#
+# Runs on every push to main (so a fresh build is always available from
+# the Actions tab), and attaches both to a GitHub Release when you push a
+# version tag like "v1.0.0".
+#
+# Manual run: Actions tab -> "Build executables" -> "Run workflow".
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+jobs:
+  # On a version-tag push, fails the whole workflow (so nothing gets built
+  # or attached to the Release) unless __init__.py's __version__ and
+  # pyproject.toml's version both match the tag. No-ops on a plain push to
+  # main (no tag to check against).
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify __version__ and pyproject.toml match the pushed tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          INIT_VERSION=$(grep -oP '__version__ = "\K[^"]+' src/photo_date_organizer/__init__.py)
+          PYPROJECT_VERSION=$(grep -oP '^version = "\K[^"]+' pyproject.toml)
+          echo "Tag: $TAG_VERSION | __init__.py: $INIT_VERSION | pyproject.toml: $PYPROJECT_VERSION"
+          if [ "$TAG_VERSION" != "$INIT_VERSION" ] || [ "$TAG_VERSION" != "$PYPROJECT_VERSION" ]; then
+            echo "::error::Version mismatch: tag is $TAG_VERSION, __init__.py has $INIT_VERSION, pyproject.toml has $PYPROJECT_VERSION. Bump both files to match the tag and re-push."
+            exit 1
+          fi
+
+  # Fast regression check against tests/ -- runs on every push (not just a
+  # tag push), independent of and before the slower exe builds, so a date/
+  # grouping/location logic bug gets caught here rather than being noticed
+  # only after someone downloads and runs the built exe on real photos.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run tests
+        run: pytest tests/ -v
+
+  build-cli:
+    needs: [check-version, test]
+    runs-on: windows-latest
+    permissions:
+      contents: write  # needed for the "Attach to release" step to upload assets
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install pyinstaller
+
+      - name: Build photo-date-organizer.exe
+        # Built from src/run_photo_date_organizer.py, not cli.py directly:
+        # PyInstaller runs its target as a standalone top-level script, and
+        # cli.py uses relative imports (`from . import core`) that only
+        # resolve when photo_date_organizer is imported as a package.
+        # --paths src puts src/ on sys.path so the wrapper's import finds
+        # the package and those relative imports work.
+        shell: pwsh
+        run: |
+          pyinstaller --onefile --name photo-date-organizer `
+            --paths src `
+            --collect-data reverse_geocoder `
+            src/run_photo_date_organizer.py
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: photo-date-organizer-windows
+          path: dist/photo-date-organizer.exe
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/photo-date-organizer.exe
+
+  build-gui:
+    needs: [check-version, test]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[gui]"
+          pip install pyinstaller
+
+      - name: Build Photo-Date-Organizer-GUI.exe
+        # Built from src/run_photo_date_organizer_gui.py for the same reason
+        # the CLI build uses its own wrapper script (see that job's comment
+        # above). --windowed suppresses the console window.
+        shell: pwsh
+        run: |
+          pyinstaller --onefile --windowed --name Photo-Date-Organizer-GUI `
+            --paths src `
+            --collect-data reverse_geocoder `
+            src/run_photo_date_organizer_gui.py
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Photo-Date-Organizer-GUI-Windows
+          path: dist/Photo-Date-Organizer-GUI.exe
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Photo-Date-Organizer-GUI.exe
