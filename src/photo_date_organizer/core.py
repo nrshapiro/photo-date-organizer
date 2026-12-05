@@ -182,7 +182,13 @@ def resolve_location(lat: float, lon: float) -> Optional[str]:
     if key in _geocode_cache:
         return _geocode_cache[key]
     try:
-        result = rg.search((lat, lon))[0]
+        # mode=1 forces reverse_geocoder's single-threaded lookup. Its
+        # default (mode=2) spawns a multiprocessing worker pool, which
+        # under PyInstaller on Windows re-launches the whole frozen exe
+        # per worker -- each of which calls this again, spawning more
+        # copies recursively. We only ever look up one point at a time
+        # here anyway, so the parallel mode bought us nothing.
+        result = rg.search((lat, lon), mode=1)[0]
         city = result["name"]
         cc = result["cc"]
         if cc == "US":

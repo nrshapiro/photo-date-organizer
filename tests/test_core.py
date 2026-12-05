@@ -57,6 +57,24 @@ def test_exif_date_and_gps_location(tmp_path):
     assert (tmp_path / "2026-03-12 Schenectady New York" / "PXL_20260310_000000000.jpg").exists()
 
 
+def test_location_lookup_uses_single_threaded_mode(monkeypatch):
+    # Regression test for the "spawns many copies of itself" bug: a
+    # PyInstaller-frozen exe on Windows re-launches itself per
+    # multiprocessing worker, so reverse_geocoder's default parallel
+    # mode (mode=2) must never be used here -- resolve_location() has
+    # to call rg.search(..., mode=1) explicitly.
+    seen_kwargs = {}
+
+    def fake_search(coords, **kwargs):
+        seen_kwargs.update(kwargs)
+        return [{"name": "Schenectady", "cc": "US", "admin1": "New York"}]
+
+    monkeypatch.setattr(core.rg, "search", fake_search)
+    core._geocode_cache.clear()
+    core.resolve_location(42.8032, -73.8993)
+    assert seen_kwargs.get("mode") == 1
+
+
 def test_filename_date_fallback_when_no_exif(tmp_path):
     make_jpg(tmp_path, "PXL_20260315_143022123.jpg")  # no EXIF at all
     result = run(tmp_path, add_location=False)
