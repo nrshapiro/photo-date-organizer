@@ -341,3 +341,46 @@ def execute_run(
                 result.errors.append((p, str(e)))
 
     return result
+
+
+def organize_each_subfolder(
+    parent: Path,
+    recurse: bool = False,
+    add_location: bool = True,
+    dry_run: bool = False,
+    progress_cb: Optional[Callable] = None,
+) -> RunResult:
+    """
+    Treat each immediate subfolder of `parent` as its own independent sort
+    target, instead of pooling every file under `parent` into one flat set
+    of date folders. For a tree organized by year --
+
+        Photos/2023/..., Photos/2024/..., Photos/2025/...
+
+    -- pointing this at Photos/ sorts each year's own photos into
+    yyyy-mm-dd folders *underneath that year* (Photos/2023/2026-03-12/,
+    Photos/2024/2026-07-04/, ...), never moving a file out of its year.
+    `recurse` still controls whether each year is scanned recursively
+    within itself (e.g. if a year folder has its own sub-albums).
+    """
+    aggregate = RunResult()
+    children = sorted(p for p in parent.iterdir() if p.is_dir())
+    for child in children:
+        if progress_cb:
+            progress_cb(f"--- {child.name}/ ---")
+        decisions, date_groups = plan_run(
+            child, recurse=recurse, add_location=add_location, progress_cb=progress_cb
+        )
+        if not date_groups:
+            continue
+        result = execute_run(
+            child, decisions, date_groups, dry_run=dry_run, progress_cb=progress_cb
+        )
+        aggregate.moved += result.moved
+        aggregate.errors.extend(result.errors)
+        for name in result.folders_created:
+            aggregate.folders_created.add(f"{child.name}/{name}")
+        for name, count in result.counts_by_folder.items():
+            key = f"{child.name}/{name}"
+            aggregate.counts_by_folder[key] = aggregate.counts_by_folder.get(key, 0) + count
+    return aggregate

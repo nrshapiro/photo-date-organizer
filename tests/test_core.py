@@ -139,3 +139,33 @@ def test_conflicting_filename_is_renamed_not_overwritten(tmp_path):
     assert result.moved == 1
     assert (dest / "PXL_20260312_080000000.jpg").read_text() == "existing file -- do not clobber"
     assert (dest / "PXL_20260312_080000000_2.jpg").exists()
+
+
+def test_per_subfolder_sorts_each_child_independently(tmp_path):
+    # A parent folder of years -- each year should get its own photos
+    # sorted underneath itself, never pooled with another year's.
+    (tmp_path / "2023").mkdir()
+    (tmp_path / "2024").mkdir()
+    make_jpg(tmp_path / "2023", "PXL_20230615_120000000.jpg")
+    make_jpg(tmp_path / "2024", "PXL_20240102_090000000.jpg")
+
+    result = core.organize_each_subfolder(tmp_path, add_location=False)
+
+    assert result.moved == 2
+    assert (tmp_path / "2023" / "2023-06-15" / "PXL_20230615_120000000.jpg").exists()
+    assert (tmp_path / "2024" / "2024-01-02" / "PXL_20240102_090000000.jpg").exists()
+    # Nothing should have been pooled at the parent level.
+    assert not any(tmp_path.glob("2023-*")) and not any(tmp_path.glob("2024-*"))
+
+
+def test_per_subfolder_with_recurse_scans_within_each_child(tmp_path):
+    (tmp_path / "2023" / "album").mkdir(parents=True)
+    make_jpg(tmp_path / "2023" / "album", "PXL_20230615_120000000.jpg")
+
+    # Without recurse, the nested file isn't found at all.
+    result = core.organize_each_subfolder(tmp_path, recurse=False, add_location=False)
+    assert result.moved == 0
+
+    result = core.organize_each_subfolder(tmp_path, recurse=True, add_location=False)
+    assert result.moved == 1
+    assert (tmp_path / "2023" / "2023-06-15" / "PXL_20230615_120000000.jpg").exists()

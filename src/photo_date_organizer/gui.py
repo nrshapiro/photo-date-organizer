@@ -27,23 +27,30 @@ class Worker(QObject):
     finished = pyqtSignal(object)  # core.RunResult
     failed = pyqtSignal(str)
 
-    def __init__(self, folder: Path, recurse: bool, add_location: bool, dry_run: bool):
+    def __init__(self, folder: Path, recurse: bool, add_location: bool, dry_run: bool, per_subfolder: bool = False):
         super().__init__()
         self.folder = folder
         self.recurse = recurse
         self.add_location = add_location
         self.dry_run = dry_run
+        self.per_subfolder = per_subfolder
 
     def run(self):
         try:
-            decisions, date_groups = core.plan_run(
-                self.folder, recurse=self.recurse, add_location=self.add_location,
-                progress_cb=self.progress.emit,
-            )
-            result = core.execute_run(
-                self.folder, decisions, date_groups, dry_run=self.dry_run,
-                progress_cb=self.progress.emit,
-            )
+            if self.per_subfolder:
+                result = core.organize_each_subfolder(
+                    self.folder, recurse=self.recurse, add_location=self.add_location,
+                    dry_run=self.dry_run, progress_cb=self.progress.emit,
+                )
+            else:
+                decisions, date_groups = core.plan_run(
+                    self.folder, recurse=self.recurse, add_location=self.add_location,
+                    progress_cb=self.progress.emit,
+                )
+                result = core.execute_run(
+                    self.folder, decisions, date_groups, dry_run=self.dry_run,
+                    progress_cb=self.progress.emit,
+                )
             self.finished.emit(result)
         except Exception:
             self.failed.emit(traceback.format_exc())
@@ -83,6 +90,11 @@ class MainWindow(QMainWindow):
         folder_row.addWidget(browse_btn)
 
         self.recurse_cb = QCheckBox("Include subfolders")
+        self.per_subfolder_cb = QCheckBox(
+            "Each subfolder is its own batch (e.g. a folder of years -- "
+            "sorts each one into dated folders underneath itself, not pooled together)"
+        )
+        self.per_subfolder_cb.toggled.connect(self._on_per_subfolder_toggled)
         self.location_cb = QCheckBox(
             "Add recognized location to folder name "
             "(e.g. \"2026-06-15 Schenectady New York\")"
@@ -110,6 +122,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Folder to sort:"))
         layout.addLayout(folder_row)
         layout.addWidget(self.recurse_cb)
+        layout.addWidget(self.per_subfolder_cb)
         layout.addWidget(self.location_cb)
         layout.addWidget(self.dry_run_cb)
         layout.addWidget(self.run_btn)
@@ -138,6 +151,15 @@ class MainWindow(QMainWindow):
         if folder:
             self.folder_edit.setText(folder)
 
+    def _on_per_subfolder_toggled(self, checked: bool):
+        # "Include subfolders" means something slightly different once each
+        # top-level subfolder is its own batch -- clarify in place rather
+        # than adding a second, easy-to-miss checkbox.
+        if checked:
+            self.recurse_cb.setText("Include subfolders (within each batch)")
+        else:
+            self.recurse_cb.setText("Include subfolders")
+
     def start_run(self):
         folder = Path(self.folder_edit.text().strip())
         if not folder.is_dir():
@@ -154,6 +176,7 @@ class MainWindow(QMainWindow):
             recurse=self.recurse_cb.isChecked(),
             add_location=self.location_cb.isChecked(),
             dry_run=self.dry_run_cb.isChecked(),
+            per_subfolder=self.per_subfolder_cb.isChecked(),
         )
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)

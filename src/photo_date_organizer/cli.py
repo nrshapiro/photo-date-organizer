@@ -23,6 +23,14 @@ def main(argv=None) -> int:
     ap.add_argument("folder", type=Path, help="Folder to sort (sorted in place)")
     ap.add_argument("--recurse", action="store_true", help="Also scan subfolders")
     ap.add_argument(
+        "--per-subfolder", action="store_true",
+        help=(
+            "Treat each immediate subfolder of FOLDER as its own sort target "
+            "(e.g. a folder of year folders: each year's photos get sorted "
+            "into yyyy-mm-dd folders underneath that year, not pooled together)."
+        ),
+    )
+    ap.add_argument(
         "--no-location", action="store_true",
         help="Skip the offline city lookup; use plain yyyy-mm-dd folder names",
     )
@@ -40,10 +48,16 @@ def main(argv=None) -> int:
     if not args.no_location and not core._HAVE_GEOCODER:
         print("(reverse_geocoder not installed -- location suffixes disabled)", file=sys.stderr)
 
-    decisions, date_groups = core.plan_run(
-        args.folder, recurse=args.recurse, add_location=not args.no_location
-    )
-    result = core.execute_run(args.folder, decisions, date_groups, dry_run=args.dry_run)
+    if args.per_subfolder:
+        result = core.organize_each_subfolder(
+            args.folder, recurse=args.recurse, add_location=not args.no_location,
+            dry_run=args.dry_run,
+        )
+    else:
+        decisions, date_groups = core.plan_run(
+            args.folder, recurse=args.recurse, add_location=not args.no_location
+        )
+        result = core.execute_run(args.folder, decisions, date_groups, dry_run=args.dry_run)
 
     label = "Would create" if args.dry_run else "Created/used"
     print(f"\n{label} {len(result.folders_created)} date folder(s):")

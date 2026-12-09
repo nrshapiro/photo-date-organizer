@@ -27,6 +27,15 @@ existing dated folder (with or without a location suffix) instead of
 making a duplicate, and with `--recurse`/"Include subfolders" it won't
 re-descend into folders it already created.
 
+**Already organized by year (or any other top-level grouping)?**
+`--per-subfolder`/"Each subfolder is its own batch" treats every immediate
+subfolder of the folder you point it at as its own independent sort
+target, instead of pooling everything into one flat set of date folders.
+Point it at a parent of year folders (`Photos/2023/`, `Photos/2024/`, ...)
+and each year gets its own photos sorted into `yyyy-mm-dd` folders
+*underneath that year* — `Photos/2023/2023-06-15/`,
+`Photos/2024/2024-01-02/` — nothing crosses from one year into another.
+
 Comes in two forms, sharing the same underlying logic:
 
 - **A desktop app** — double-click, choose a folder, click Sort Folder.
@@ -64,6 +73,7 @@ photo-date-organizer "D:\Photos\To Sort"              # preview is NOT the defau
 photo-date-organizer "D:\Photos\To Sort" --dry-run    # use --dry-run explicitly to preview first
 photo-date-organizer "D:\Photos\To Sort" --recurse     # also sort subfolders
 photo-date-organizer "D:\Photos\To Sort" --no-location # skip the location suffix
+photo-date-organizer "D:\Photos" --per-subfolder        # sort each year/album separately (see above)
 ```
 
 Run `photo-date-organizer --help` for the full flag list.
