@@ -31,6 +31,14 @@ def main(argv=None) -> int:
         ),
     )
     ap.add_argument(
+        "--organize-by-year", action="store_true",
+        help=(
+            "Nest each yyyy-mm-dd folder under a year folder, e.g. "
+            "2026/2026-06-15 instead of 2026-06-15 directly in FOLDER. "
+            "Off by default."
+        ),
+    )
+    ap.add_argument(
         "--no-location", action="store_true",
         help="Skip the offline city lookup; use plain yyyy-mm-dd folder names",
     )
@@ -51,13 +59,17 @@ def main(argv=None) -> int:
     if args.per_subfolder:
         result = core.organize_each_subfolder(
             args.folder, recurse=args.recurse, add_location=not args.no_location,
-            dry_run=args.dry_run,
+            dry_run=args.dry_run, organize_by_year=args.organize_by_year,
         )
     else:
         decisions, date_groups = core.plan_run(
-            args.folder, recurse=args.recurse, add_location=not args.no_location
+            args.folder, recurse=args.recurse, add_location=not args.no_location,
+            organize_by_year=args.organize_by_year,
         )
-        result = core.execute_run(args.folder, decisions, date_groups, dry_run=args.dry_run)
+        result = core.execute_run(
+            args.folder, decisions, date_groups, dry_run=args.dry_run,
+            organize_by_year=args.organize_by_year,
+        )
 
     label = "Would create" if args.dry_run else "Created/used"
     print(f"\n{label} {len(result.folders_created)} date folder(s):")

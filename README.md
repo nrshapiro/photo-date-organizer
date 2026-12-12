@@ -36,6 +36,15 @@ and each year gets its own photos sorted into `yyyy-mm-dd` folders
 *underneath that year* — `Photos/2023/2023-06-15/`,
 `Photos/2024/2024-01-02/` — nothing crosses from one year into another.
 
+**Want that year-grouping produced automatically, from a flat mix of
+years?** `--organize-by-year`/"Group dated folders by year" (off by
+default) nests each `yyyy-mm-dd` folder under a year folder as it sorts —
+`2026-06-15` becomes `2026/2026-06-15` — instead of putting it directly
+in the folder you pointed the tool at. This is the reverse direction of
+`--per-subfolder` above: that one *assumes* the tree is already grouped
+by year and sorts within each group; this one *creates* the year
+grouping as part of the sort.
+
 Comes in two forms, sharing the same underlying logic:
 
 - **A desktop app** — double-click, choose a folder, click Sort Folder.
@@ -74,6 +83,7 @@ photo-date-organizer "D:\Photos\To Sort" --dry-run    # use --dry-run explicitly
 photo-date-organizer "D:\Photos\To Sort" --recurse     # also sort subfolders
 photo-date-organizer "D:\Photos\To Sort" --no-location # skip the location suffix
 photo-date-organizer "D:\Photos" --per-subfolder        # sort each year/album separately (see above)
+photo-date-organizer "D:\Photos\To Sort" --organize-by-year # nest each date folder under its year
 ```
 
 Run `photo-date-organizer --help` for the full flag list.

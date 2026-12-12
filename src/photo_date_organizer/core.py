@@ -215,6 +215,7 @@ def plan_run(
     source: Path,
     recurse: bool = False,
     add_location: bool = True,
+    organize_by_year: bool = False,
     progress_cb: Optional[Callable] = None,
 ):
     """
@@ -223,15 +224,28 @@ def plan_run(
     base filename (RAW+JPEG, a motion-photo video, an .xmp sidecar) move
     together. Does not touch the filesystem.
 
+    organize_by_year must match whatever execute_run() will be called
+    with for this same run, so the "already sorted" skip below also
+    recognizes this tool's own bare-year container folders (e.g. "2026")
+    and doesn't re-descend into them on a later --recurse run.
+
     Returns (decisions, date_groups) where date_groups maps a "YYYY-MM-DD"
     key (or "Unknown Date") to the list of file paths assigned to it.
     """
     pattern = "**/*" if recurse else "*"
+
+    def _already_sorted_top_level(name: str) -> bool:
+        if re.match(r"^\d{4}-\d{2}-\d{2}", name):
+            return True
+        if organize_by_year and re.match(r"^\d{4}$", name):
+            return True
+        return False
+
     files = [
         p for p in source.glob(pattern)
         if p.is_file() and p.suffix.lower() in HANDLED_EXTS
         # never re-descend into folders this tool itself already created
-        and not re.match(r"^\d{4}-\d{2}-\d{2}", p.relative_to(source).parts[0])
+        and not _already_sorted_top_level(p.relative_to(source).parts[0])
     ]
 
     decisions = []
@@ -306,20 +320,36 @@ def execute_run(
     date_groups,
     dry_run: bool = False,
     progress_cb: Optional[Callable] = None,
+    organize_by_year: bool = False,
 ) -> RunResult:
+    """
+    organize_by_year nests each dated folder under a bare-year container
+    first, e.g. "2026/2026-06-15" instead of "2026-06-15" directly under
+    `source` -- for someone who wants their already-sorted photos grouped
+    by year without a separate pass. Off by default: a plain "2026-06-15"
+    at the top level is what every earlier version of this tool produces.
+    """
     result = RunResult()
     loc_by_path = {d.path: d.location for d in decisions}
 
     for date_key, paths in sorted(date_groups.items()):
         locations = Counter(loc_by_path[p] for p in paths if loc_by_path.get(p))
         location = locations.most_common(1)[0][0] if locations else None
-        folder_name = _folder_name_for_date(source, date_key, location)
-        dest_dir = source / folder_name
+
+        if organize_by_year and date_key != "Unknown Date":
+            year_dir = source / date_key[:4]
+            folder_name = _folder_name_for_date(year_dir, date_key, location)
+            dest_dir = year_dir / folder_name
+            display_name = f"{date_key[:4]}/{folder_name}"
+        else:
+            folder_name = _folder_name_for_date(source, date_key, location)
+            dest_dir = source / folder_name
+            display_name = folder_name
 
         if not dry_run:
             dest_dir.mkdir(parents=True, exist_ok=True)
-        result.folders_created.add(folder_name)
-        result.counts_by_folder[folder_name] = result.counts_by_folder.get(folder_name, 0) + len(paths)
+        result.folders_created.add(display_name)
+        result.counts_by_folder[display_name] = result.counts_by_folder.get(display_name, 0) + len(paths)
 
         for p in paths:
             if p.parent == dest_dir:
@@ -333,7 +363,7 @@ def execute_run(
                 dest_path = dest_dir / f"{base}_{n}{ext}"
             try:
                 if progress_cb:
-                    progress_cb(f"Move {p.name} -> {folder_name}/")
+                    progress_cb(f"Move {p.name} -> {display_name}/")
                 if not dry_run:
                     shutil.move(str(p), str(dest_path))
                 result.moved += 1
@@ -349,6 +379,7 @@ def organize_each_subfolder(
     add_location: bool = True,
     dry_run: bool = False,
     progress_cb: Optional[Callable] = None,
+    organize_by_year: bool = False,
 ) -> RunResult:
     """
     Treat each immediate subfolder of `parent` as its own independent sort
@@ -369,12 +400,14 @@ def organize_each_subfolder(
         if progress_cb:
             progress_cb(f"--- {child.name}/ ---")
         decisions, date_groups = plan_run(
-            child, recurse=recurse, add_location=add_location, progress_cb=progress_cb
+            child, recurse=recurse, add_location=add_location,
+            organize_by_year=organize_by_year, progress_cb=progress_cb,
         )
         if not date_groups:
             continue
         result = execute_run(
-            child, decisions, date_groups, dry_run=dry_run, progress_cb=progress_cb
+            child, decisions, date_groups, dry_run=dry_run,
+            organize_by_year=organize_by_year, progress_cb=progress_cb,
         )
         aggregate.moved += result.moved
         aggregate.errors.extend(result.errors)

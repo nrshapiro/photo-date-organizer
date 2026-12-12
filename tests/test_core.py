@@ -44,9 +44,9 @@ def make_jpg(folder: Path, name: str, dt_str: str | None = None, gps: tuple | No
     return path
 
 
-def run(folder: Path, **kwargs):
-    decisions, date_groups = core.plan_run(folder, **kwargs)
-    return core.execute_run(folder, decisions, date_groups)
+def run(folder: Path, organize_by_year: bool = False, **kwargs):
+    decisions, date_groups = core.plan_run(folder, organize_by_year=organize_by_year, **kwargs)
+    return core.execute_run(folder, decisions, date_groups, organize_by_year=organize_by_year)
 
 
 def test_exif_date_and_gps_location(tmp_path):
@@ -169,3 +169,48 @@ def test_per_subfolder_with_recurse_scans_within_each_child(tmp_path):
     result = core.organize_each_subfolder(tmp_path, recurse=True, add_location=False)
     assert result.moved == 1
     assert (tmp_path / "2023" / "2023-06-15" / "PXL_20230615_120000000.jpg").exists()
+
+
+def test_organize_by_year_nests_dated_folder_under_year(tmp_path):
+    make_jpg(tmp_path, "PXL_20260615_120000000.jpg")
+    result = run(tmp_path, add_location=False, organize_by_year=True)
+    assert result.moved == 1
+    assert (tmp_path / "2026" / "2026-06-15" / "PXL_20260615_120000000.jpg").exists()
+    # Nothing directly at the top level.
+    assert not any(tmp_path.glob("2026-*"))
+
+
+def test_organize_by_year_off_by_default_stays_flat(tmp_path):
+    make_jpg(tmp_path, "PXL_20260615_120000000.jpg")
+    result = run(tmp_path, add_location=False)  # organize_by_year defaults to False
+    assert result.moved == 1
+    assert (tmp_path / "2026-06-15" / "PXL_20260615_120000000.jpg").exists()
+    assert not (tmp_path / "2026").exists()
+
+
+def test_organize_by_year_rerun_reuses_year_and_dated_folder(tmp_path):
+    make_jpg(tmp_path, "PXL_20260615_120000000.jpg", gps=(42.8032, -73.8993))
+    run(tmp_path, add_location=True, organize_by_year=True)
+
+    make_jpg(tmp_path, "PXL_20260615_150000000.jpg")  # same date, filename-only
+    result = run(tmp_path, add_location=True, organize_by_year=True)
+
+    assert result.moved == 1
+    year_dirs = [d for d in tmp_path.iterdir() if d.is_dir() and d.name == "2026"]
+    assert len(year_dirs) == 1
+    dated_dirs = [d for d in year_dirs[0].iterdir() if d.is_dir() and d.name.startswith("2026-06-15")]
+    assert len(dated_dirs) == 1  # no duplicate "2026-06-15" vs "...Schenectady New York"
+    assert (dated_dirs[0] / "PXL_20260615_150000000.jpg").exists()
+
+
+def test_organize_by_year_recurse_does_not_rescan_its_own_year_folders(tmp_path):
+    make_jpg(tmp_path, "PXL_20260615_120000000.jpg")
+    run(tmp_path, add_location=False, organize_by_year=True)  # creates tmp_path/2026/2026-06-15/...
+
+    (tmp_path / "newalbum").mkdir()
+    make_jpg(tmp_path / "newalbum", "PXL_20260701_100000000.jpg")
+
+    decisions, date_groups = core.plan_run(
+        tmp_path, recurse=True, add_location=False, organize_by_year=True
+    )
+    assert sum(len(v) for v in date_groups.values()) == 1  # only the new file
